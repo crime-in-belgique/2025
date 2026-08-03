@@ -1,0 +1,389 @@
+
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = new Intl.NumberFormat('fr-BE');
+  const fmt1 = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+
+  if (typeof DecompressionStream === 'undefined') {
+    $('loading').textContent = 'Ce navigateur ne supporte pas DecompressionStream — impossible de charger les données.';
+    return;
+  }
+
+  // ---- decode embedded gzipped dataset ----
+  const bin = atob(DATA_B64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const D = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+
+  const S = D.stats;
+  const COMMUNES = S.communes;
+  const SEQ = ['#cde2fb', '#86b6ef', '#3987e5', '#1c5cab', '#0d366b'];
+  const DIVN = ['#1c5cab', '#86b6ef'];
+  const DIVP = ['#ef9f9e', '#c0302e'];
+
+  const RATE_META = {
+    burglary: { label: 'Cambriolage dans habitation', unit: 'pour 10 000 logements' },
+    cartheft: { label: 'Vol de voiture', unit: 'pour 10 000 voitures' },
+    theftincar: { label: 'Vol dans ou sur un véhicule', unit: 'pour 10 000 véhicules' },
+    ifviolence: { label: 'Violence intrafamiliale', unit: 'pour 10 000 ménages' },
+  };
+
+  // category order: total first, then by national 2025 desc
+  const catIds = Object.keys(S.themes).filter((t) => t !== 'total')
+    .sort((a, b) => (S.national[b] ? S.national[b][0] : 0) - (S.national[a] ? S.national[a][0] : 0));
+  const COUNT_METRICS = ['total', ...catIds];
+
+  // ---- national tiles ----
+  const nat25 = S.national.total[0], nat24 = S.national.total[1];
+  const natPct = ((nat25 - nat24) / nat24) * 100;
+  const topCat = catIds[0];
+  $('natTiles').innerHTML = `
+    <div class="stat-tile"><div class="k">Faits enregistrés 2025</div><div class="v num">${fmt.format(nat25)}</div>
+      <div class="d num"><span class="${natPct >= 0 ? 'delta-up' : 'delta-down'}">${natPct >= 0 ? '▲' : '▼'} ${fmt1.format(Math.abs(natPct))}%</span> vs 2024</div></div>
+    <div class="stat-tile"><div class="k">${S.themes[topCat]}</div><div class="v num">${fmt.format(S.national[topCat][0])}</div>
+      <div class="d">1ʳᵉ catégorie (${fmt1.format((S.national[topCat][0] / nat25) * 100)}% du total)</div></div>
+    <div class="stat-tile"><div class="k">Communes</div><div class="v num">565</div><div class="d">après fusions 2025</div></div>`;
+
+  // ---- special locations note ----
+  const specials = Object.entries(COMMUNES).filter(([nis]) => ['21020', '23095', '31999'].includes(nis));
+  $('specialNote').innerHTML = '<strong>Hors communes</strong>&nbsp;: ' + specials
+    .map(([, c]) => `${c.n} (${fmt.format(c.c.total[0])} faits en 2025)`).join(' · ') +
+    ' — lieux statistiques particuliers non représentés sur la carte.';
+
+  // ---- projection & SVG build ----
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const eachCoord = (c, fn) => { if (typeof c[0] === 'number') fn(c); else c.forEach((s) => eachCoord(s, fn)); };
+  D.geoMun.features.forEach((f) => eachCoord(f.geometry.coordinates, (p) => {
+    if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+  }));
+  const W = 1000, SC = W / (maxX - minX), H = Math.ceil((maxY - minY) * SC);
+  const px = (p) => [((p[0] - minX) * SC).toFixed(1), ((maxY - p[1]) * SC).toFixed(1)];
+
+  const ringToPath = (ring) => 'M' + ring.map((p) => px(p).join(' ')).join('L') + 'Z';
+  const geomToPath = (g) => {
+    if (g.type === 'Polygon') return g.coordinates.map(ringToPath).join('');
+    return g.coordinates.map((poly) => poly.map(ringToPath).join('')).join('');
+  };
+
+  const svg = $('map');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const NS = 'http://www.w3.org/2000/svg';
+  const gCom = document.createElementNS(NS, 'g');
+  const gProv = document.createElementNS(NS, 'g');
+  const pathByNis = {};
+  const bboxByNis = {};
+  D.geoMun.features.forEach((f) => {
+    const el = document.createElementNS(NS, 'path');
+    el.setAttribute('d', geomToPath(f.geometry));
+    el.setAttribute('class', 'commune');
+    el.dataset.nis = f.properties.nis;
+    gCom.appendChild(el);
+    pathByNis[f.properties.nis] = el;
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    eachCoord(f.geometry.coordinates, (p) => {
+      const q = [(p[0] - minX) * SC, (maxY - p[1]) * SC];
+      if (q[0] < a) a = q[0]; if (q[0] > c) c = q[0];
+      if (q[1] < b) b = q[1]; if (q[1] > d) d = q[1];
+    });
+    bboxByNis[f.properties.nis] = [a, b, c, d];
+  });
+  D.geoProv.features.forEach((f) => {
+    const el = document.createElementNS(NS, 'path');
+    el.setAttribute('d', geomToPath(f.geometry));
+    el.setAttribute('class', 'prov-border');
+    gProv.appendChild(el);
+  });
+  svg.appendChild(gCom);
+  svg.appendChild(gProv);
+
+  // ---- state ----
+  const state = { mode: 'count', metric: 'total', selected: null };
+
+  // Communes whose 2024 base is not comparable (2025 fusion whose historic data
+  // was not remapped to the new NIS code) — a real commune total never triples YoY.
+  const nonComparable = new Set(Object.entries(COMMUNES)
+    .filter(([, c]) => {
+      const t = c.c.total || [0, 0];
+      return t[1] > 0 && t[0] > 0 && (t[0] / t[1] > 3 || t[0] / t[1] < 1 / 3);
+    }).map(([nis]) => nis));
+
+  // ---- metric values ----
+  const valueOf = (nis) => {
+    const c = COMMUNES[nis];
+    if (!c) return null;
+    if (state.mode === 'rate') return c.r ? (c.r[state.metric] ?? null) : null;
+    const v = c.c[state.metric] || [0, 0];
+    if (state.mode === 'count') return v[0];
+    if (v[1] < 10 || nonComparable.has(String(nis))) return null; // small base or 2025 fusion — not comparable
+    return ((v[0] - v[1]) / v[1]) * 100;
+  };
+
+  const quantiles = (vals, n) => {
+    const s = [...vals].sort((a, b) => a - b);
+    const qs = [];
+    for (let i = 1; i < n; i++) qs.push(s[Math.min(s.length - 1, Math.floor((s.length * i) / n))]);
+    return qs;
+  };
+
+  let bins = null; // {type, thresholds, colors, captions}
+  const computeBins = () => {
+    if (state.mode === 'delta') {
+      bins = {
+        type: 'delta', thresholds: [-20, -7.5, 7.5, 20],
+        colors: [DIVN[0], DIVN[1], 'var(--div-mid)', DIVP[0], DIVP[1]],
+        captions: ['≤ −20%', '−20 à −7,5%', '−7,5 à +7,5%', '+7,5 à +20%', '≥ +20%'],
+      };
+      return;
+    }
+    const geoNis = Object.keys(pathByNis);
+    const vals = geoNis.map(valueOf).filter((v) => v !== null && v > 0);
+    const th = [...new Set(quantiles(vals, 5))];
+    const fmtV = state.mode === 'rate' ? ((v) => fmt1.format(v)) : ((v) => fmt.format(Math.round(v)));
+    const caps = [];
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const edges = [lo, ...th, hi];
+    for (let i = 0; i < th.length + 1; i++) caps.push(`${fmtV(edges[i])} – ${fmtV(edges[i + 1])}`);
+    bins = { type: 'seq', thresholds: th, colors: SEQ.slice(0, th.length + 1), captions: caps };
+  };
+
+  const binIndex = (v) => {
+    let i = 0;
+    while (i < bins.thresholds.length && v > bins.thresholds[i]) i++;
+    return i;
+  };
+  const colorFor = (v) => {
+    if (v === null || (state.mode !== 'delta' && v === 0)) return 'var(--map-empty)';
+    return bins.colors[binIndex(v)];
+  };
+
+  // ---- rendering ----
+  const metricLabel = () => (state.mode === 'rate' ? RATE_META[state.metric].label : S.themes[state.metric]);
+
+  const renderMap = () => {
+    computeBins();
+    for (const [nis, el] of Object.entries(pathByNis)) el.style.fill = colorFor(valueOf(nis));
+    renderLegend();
+    renderRank();
+    const suffix = state.mode === 'delta' ? ' — évolution 2024 → 2025' : state.mode === 'rate' ? ` (${RATE_META[state.metric].unit})` : ' — nombre de faits, 2025';
+    $('metricName').textContent = metricLabel() + suffix;
+  };
+
+  const renderLegend = () => {
+    const zeroCap = state.mode === 'delta' ? 'base 2024 < 10 faits ou fusion 2025' : state.mode === 'rate' ? 'pas de donnée / zéro' : 'zéro fait';
+    $('legend').innerHTML = bins.colors.map((c, i) =>
+      `<span class="bin"><span class="sw" style="background:${c}"></span><span class="cap num">${bins.captions[i]}</span></span>`
+    ).join('') + `<span class="bin"><span class="sw" style="background:var(--map-empty)"></span><span class="cap">${zeroCap}</span></span>`;
+  };
+
+  const renderRank = () => {
+    const rows = Object.keys(pathByNis)
+      .map((nis) => ({ nis, v: valueOf(nis) }))
+      .filter((r) => r.v !== null)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 12);
+    const max = rows.length ? rows[0].v : 1;
+    $('rankTitle').textContent = state.mode === 'delta' ? 'Plus fortes hausses (bases comparables)' : 'Communes les plus concernées';
+    const fmtV = (v) => state.mode === 'count' ? fmt.format(v) : (state.mode === 'delta' ? (v >= 0 ? '+' : '−') + fmt1.format(Math.abs(v)) + '%' : fmt1.format(v));
+    $('rankList').innerHTML = rows.map((r, i) => `
+      <li><button type="button" class="rank-item${r.nis === state.selected ? ' active' : ''}" data-nis="${r.nis}">
+        <span class="rk num">${i + 1}</span><span class="nm">${COMMUNES[r.nis].n}</span><span class="vl num">${fmtV(r.v)}</span>
+        <span class="rank-bar"><i style="width:${Math.max(2, (Math.max(r.v, 0) / Math.max(max, 1)) * 100)}%"></i></span>
+      </button></li>`).join('');
+  };
+
+  const deltaHtml = (v25, v24, nc) => {
+    if (v24 < 10 || nc) return '<span style="color:var(--ink-3)">—</span>';
+    const p = ((v25 - v24) / v24) * 100;
+    const cls = p >= 0 ? 'delta-up' : 'delta-down';
+    return `<span class="${cls} num">${p >= 0 ? '▲' : '▼'}${fmt1.format(Math.abs(p))}%</span>`;
+  };
+
+  const renderDetail = () => {
+    if (!state.selected || !COMMUNES[state.selected]) {
+      $('detailBody').innerHTML = '<p class="empty-detail">Cliquez sur une commune de la carte (ou cherchez-la) pour voir le détail des 16 catégories d\'infractions.</p>';
+      return;
+    }
+    const c = COMMUNES[state.selected];
+    const nc = nonComparable.has(String(state.selected));
+    const t = c.c.total || [0, 0];
+    const cats = catIds.map((id) => {
+      const v = c.c[id] || [0, 0];
+      return `<tr><td class="c-lbl">${S.themes[id]}</td><td class="c-val num">${fmt.format(v[0])}</td><td class="c-dlt">${deltaHtml(v[0], v[1], nc)}</td></tr>`;
+    }).join('');
+    const rates = c.r ? Object.keys(RATE_META).map((k) =>
+      `<tr><td class="c-lbl">${RATE_META[k].label} <span style="color:var(--ink-3)">(${RATE_META[k].unit})</span></td><td class="c-val num">${fmt1.format(c.r[k])}</td><td class="c-dlt"></td></tr>`).join('') : '';
+    $('detailBody').innerHTML = `
+      <div class="d-head"><div class="d-name">${c.n}</div>
+      <div class="d-meta">Zone de police ${c.zone} · Province ${c.prov === 'Bruxelles-Capitale' ? 'de Bruxelles-Capitale' : c.prov} · ${c.reg}</div></div>
+      <div class="d-total"><span class="v num">${fmt.format(t[0])}</span><span class="u">faits enregistrés en 2025 ${nc ? '(fusion 2025 — non comparable à' : deltaHtml(t[0], t[1], nc) + ' vs'} ${fmt.format(t[1])} en 2024${nc ? ')' : ''}</span></div>
+      <table class="cat-table"><tbody>${cats}</tbody></table>
+      ${rates ? `<div class="rates"><h3>Taux relatifs 2025</h3><table class="cat-table"><tbody>${rates}</tbody></table></div>` : ''}`;
+  };
+
+  const selectCommune = (nis, zoom) => {
+    if (state.selected && pathByNis[state.selected]) pathByNis[state.selected].classList.remove('selected');
+    state.selected = nis;
+    const el = pathByNis[nis];
+    if (el) { el.classList.add('selected'); gCom.appendChild(el); }
+    renderDetail();
+    renderRank();
+    if (zoom && bboxByNis[nis]) {
+      const [a, b, c2, d2] = bboxByNis[nis];
+      const cw = c2 - a, ch = d2 - b, pad = Math.max(cw, ch) * 2.2;
+      setVB(a + cw / 2 - pad / 2, b + ch / 2 - pad / 2, pad, pad * (H / W));
+    }
+  };
+
+  // ---- zoom / pan ----
+  let vb = [0, 0, W, H];
+  const setVB = (x, y, w2, h2) => {
+    const minW = W / 40;
+    w2 = Math.min(Math.max(w2, minW), W * 1.5);
+    h2 = w2 * (H / W);
+    vb = [x, y, w2, h2];
+    svg.setAttribute('viewBox', vb.join(' '));
+    const k = Math.sqrt(w2 / W);
+    gCom.querySelectorAll('path').forEach((p) => { /* stroke scaling via CSS not needed per-path */ });
+    svg.style.setProperty('--sw', k);
+    gCom.style.strokeWidth = (0.6 * k).toFixed(2);
+    gProv.style.strokeWidth = (1.1 * k).toFixed(2);
+  };
+  const clientToSvg = (cx, cy) => {
+    const r = svg.getBoundingClientRect();
+    return [vb[0] + ((cx - r.left) / r.width) * vb[2], vb[1] + ((cy - r.top) / r.height) * vb[3]];
+  };
+  const zoomAt = (cx, cy, factor) => {
+    const [sx, sy] = clientToSvg(cx, cy);
+    const w2 = vb[2] / factor;
+    setVB(sx - (sx - vb[0]) / factor, sy - (sy - vb[1]) / factor, w2, w2 * (H / W));
+  };
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.18 : 1 / 1.18); }, { passive: false });
+  $('zin').addEventListener('click', () => { const r = svg.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.4); });
+  $('zout').addEventListener('click', () => { const r = svg.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.4); });
+  $('zreset').addEventListener('click', () => setVB(0, 0, W, H));
+  svg.addEventListener('dblclick', () => setVB(0, 0, W, H));
+
+  const pointers = new Map();
+  let moved = 0, pinchDist = 0;
+  svg.addEventListener('pointerdown', (e) => {
+    svg.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    moved = 0;
+    if (pointers.size === 2) {
+      const [p1, p2] = [...pointers.values()];
+      pinchDist = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+    }
+    svg.classList.add('panning');
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) {
+      const r = svg.getBoundingClientRect();
+      const dx = ((e.clientX - prev[0]) / r.width) * vb[2];
+      const dy = ((e.clientY - prev[1]) / r.height) * vb[3];
+      moved += Math.abs(e.clientX - prev[0]) + Math.abs(e.clientY - prev[1]);
+      if (moved > 4) setVB(vb[0] - dx, vb[1] - dy, vb[2], vb[3]);
+    } else if (pointers.size === 2) {
+      const [p1, p2] = [...pointers.values()];
+      const d2 = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+      if (pinchDist > 0 && Math.abs(d2 - pinchDist) > 2) {
+        zoomAt((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, d2 / pinchDist);
+        pinchDist = d2;
+      }
+      moved = 100;
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) svg.classList.remove('panning');
+    if (moved <= 4 && e.target.classList && e.target.classList.contains('commune')) {
+      selectCommune(e.target.dataset.nis, false);
+    }
+    moved = 0;
+  };
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); svg.classList.remove('panning'); });
+
+  // ---- tooltip ----
+  const tip = $('tooltip');
+  const tipValue = (nis) => {
+    const v = valueOf(nis);
+    if (state.mode === 'count') return { v: v === null ? '—' : fmt.format(v), sub: 'faits enregistrés en 2025' };
+    if (state.mode === 'delta') return { v: v === null ? '—' : (v >= 0 ? '+' : '−') + fmt1.format(Math.abs(v)) + '%', sub: v === null ? 'non comparable (base faible ou fusion 2025)' : 'évolution 2024 → 2025' };
+    return { v: v === null ? '—' : fmt1.format(v), sub: RATE_META[state.metric].unit };
+  };
+  svg.addEventListener('pointermove', (e) => {
+    const t = e.target;
+    if (!(t.classList && t.classList.contains('commune')) || pointers.size > 0) { tip.style.display = 'none'; return; }
+    const c = COMMUNES[t.dataset.nis];
+    if (!c) return;
+    const { v, sub } = tipValue(t.dataset.nis);
+    tip.innerHTML = `<div class="t-name">${c.n}</div><div class="t-zone">ZP ${c.zone} · ${c.prov}</div><div class="t-val num">${v}</div><div class="t-sub">${sub}</div>`;
+    const wr = $('mapwrap').getBoundingClientRect();
+    let x = e.clientX - wr.left + 14, y = e.clientY - wr.top + 14;
+    tip.style.display = 'block';
+    const tw = tip.offsetWidth, th2 = tip.offsetHeight;
+    if (x + tw > wr.width - 8) x = e.clientX - wr.left - tw - 12;
+    if (y + th2 > wr.height - 8) y = e.clientY - wr.top - th2 - 12;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  });
+  svg.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+
+  // ---- controls ----
+  const fillMetricSel = () => {
+    const sel = $('metricSel');
+    if (state.mode === 'rate') {
+      sel.innerHTML = Object.entries(RATE_META).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('');
+      if (!RATE_META[state.metric]) state.metric = 'burglary';
+    } else {
+      sel.innerHTML = COUNT_METRICS.map((id) => `<option value="${id}">${id === 'total' ? 'Toutes infractions (total)' : S.themes[id]}</option>`).join('');
+      if (!S.themes[state.metric] && state.metric !== 'total') state.metric = 'total';
+    }
+    sel.value = state.metric;
+  };
+  const HINTS = {
+    count: 'Nombre absolu de faits enregistrés en 2025 par commune de perpétration (classes par quintiles).',
+    delta: 'Évolution en % du nombre de faits entre 2024 et 2025. Les communes avec moins de 10 faits en 2024 sont grisées.',
+    rate: 'Taux officiels 2025 rapportés au parc concerné (logements, voitures, véhicules, ménages) — comparables entre communes.',
+  };
+  const setMode = (m) => {
+    state.mode = m;
+    if (m === 'rate' && !RATE_META[state.metric]) state.metric = 'burglary';
+    if (m !== 'rate' && RATE_META[state.metric]) state.metric = 'total';
+    ['count', 'delta', 'rate'].forEach((k) => $('mode-' + k).setAttribute('aria-pressed', String(k === m)));
+    $('modeHint').textContent = HINTS[m];
+    fillMetricSel();
+    renderMap();
+  };
+  $('mode-count').addEventListener('click', () => setMode('count'));
+  $('mode-delta').addEventListener('click', () => setMode('delta'));
+  $('mode-rate').addEventListener('click', () => setMode('rate'));
+  $('metricSel').addEventListener('change', (e) => { state.metric = e.target.value; renderMap(); });
+
+  $('rankList').addEventListener('click', (e) => {
+    const b = e.target.closest('.rank-item');
+    if (b) selectCommune(b.dataset.nis, true);
+  });
+
+  // ---- search ----
+  const nameIndex = {};
+  Object.keys(pathByNis).forEach((nis) => { if (COMMUNES[nis]) nameIndex[COMMUNES[nis].n.toLowerCase()] = nis; });
+  $('communeList').innerHTML = Object.keys(pathByNis)
+    .filter((nis) => COMMUNES[nis])
+    .map((nis) => `<option value="${COMMUNES[nis].n}"></option>`).join('');
+  $('searchBox').addEventListener('change', (e) => {
+    const nis = nameIndex[e.target.value.trim().toLowerCase()];
+    if (nis) { selectCommune(nis, true); e.target.blur(); }
+  });
+
+  // ---- boot ----
+  $('loading').hidden = true;
+  $('layout').hidden = false;
+  $('modeHint').textContent = HINTS.count;
+  fillMetricSel();
+  renderMap();
+})();
+</script>

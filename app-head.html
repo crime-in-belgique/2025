@@ -1,0 +1,299 @@
+<title>Criminalité en Belgique — 2025</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #f4f6f9;
+    --panel: #ffffff;
+    --panel-2: #eef1f6;
+    --line: #d9dee7;
+    --ink: #16202e;
+    --ink-2: #5b6675;
+    --ink-3: #8b95a5;
+    --accent: #2a78d6;
+    --accent-ink: #1c5cab;
+    --map-empty: #e3e7ee;
+    --div-mid: #f0efec;
+    --map-stroke: #ffffff;
+    --prov-stroke: rgba(22, 32, 46, 0.45);
+    --sel-stroke: #16202e;
+    --up: #c0302e;
+    --down: #1c5cab;
+    --shadow: 0 10px 30px rgba(22, 32, 46, 0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface: #10151d;
+      --panel: #171e29;
+      --panel-2: #1f2836;
+      --line: #2b3545;
+      --ink: #e8edf4;
+      --ink-2: #a3aebe;
+      --ink-3: #6e7a8b;
+      --accent: #3987e5;
+      --accent-ink: #6ea9ef;
+      --map-empty: #222b39;
+    --div-mid: #383835;
+      --map-stroke: #10151d;
+      --prov-stroke: rgba(232, 237, 244, 0.5);
+      --sel-stroke: #ffffff;
+      --up: #e66767;
+      --down: #6ea9ef;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface: #10151d;
+    --panel: #171e29;
+    --panel-2: #1f2836;
+    --line: #2b3545;
+    --ink: #e8edf4;
+    --ink-2: #a3aebe;
+    --ink-3: #6e7a8b;
+    --accent: #3987e5;
+    --accent-ink: #6ea9ef;
+    --map-empty: #222b39;
+    --div-mid: #383835;
+    --map-stroke: #10151d;
+    --prov-stroke: rgba(232, 237, 244, 0.5);
+    --sel-stroke: #ffffff;
+    --up: #e66767;
+    --down: #6ea9ef;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --surface: #f4f6f9;
+    --panel: #ffffff;
+    --panel-2: #eef1f6;
+    --line: #d9dee7;
+    --ink: #16202e;
+    --ink-2: #5b6675;
+    --ink-3: #8b95a5;
+    --accent: #2a78d6;
+    --accent-ink: #1c5cab;
+    --map-empty: #e3e7ee;
+    --div-mid: #f0efec;
+    --map-stroke: #ffffff;
+    --prov-stroke: rgba(22, 32, 46, 0.45);
+    --sel-stroke: #16202e;
+    --up: #c0302e;
+    --down: #1c5cab;
+    --shadow: 0 10px 30px rgba(22, 32, 46, 0.10);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .app { max-width: 1360px; margin: 0 auto; padding: 20px clamp(12px, 2.5vw, 28px) 40px; }
+
+  header.masthead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 28px; padding: 6px 2px 18px; }
+  .brand { flex: 1 1 340px; min-width: 280px; }
+  .eyebrow {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--ink-2); margin: 0 0 6px;
+  }
+  h1 {
+    margin: 0; font-size: clamp(24px, 3.4vw, 34px); font-weight: 750; letter-spacing: -0.015em;
+    line-height: 1.1; text-wrap: balance;
+  }
+  .subtitle { margin: 8px 0 0; color: var(--ink-2); font-size: 14px; max-width: 60ch; }
+
+  .stat-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat-tile {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 16px 12px; min-width: 150px;
+  }
+  .stat-tile .k { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); }
+  .stat-tile .v { font-size: 24px; font-weight: 750; letter-spacing: -0.01em; margin-top: 2px; }
+  .stat-tile .d { font-size: 12.5px; color: var(--ink-2); margin-top: 1px; }
+  .delta-up { color: var(--up); font-weight: 600; }
+  .delta-down { color: var(--down); font-weight: 600; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+
+  .map-card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden; position: relative;
+  }
+  .map-toolbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 14px; border-bottom: 1px solid var(--line);
+  }
+  .map-toolbar .metric-name { font-weight: 650; font-size: 14.5px; margin-right: auto; }
+  .zoombtns { display: flex; gap: 6px; }
+  .zoombtns button {
+    width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--ink); font-size: 16px; font-weight: 600;
+    cursor: pointer; line-height: 1;
+  }
+  .zoombtns button:hover { background: var(--line); }
+  .zoombtns button:focus-visible, .seg button:focus-visible, select:focus-visible, input:focus-visible, .rank-item:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+
+  #mapwrap { position: relative; }
+  svg#map { display: block; width: 100%; height: auto; cursor: grab; touch-action: none; }
+  svg#map.panning { cursor: grabbing; }
+  .commune { stroke: var(--map-stroke); stroke-width: 0.6; transition: opacity .12s ease; }
+  .commune:hover { opacity: 0.82; }
+  .commune.selected { stroke: var(--sel-stroke); stroke-width: 2.2; }
+  .prov-border { fill: none; stroke: var(--prov-stroke); stroke-width: 1.1; pointer-events: none; }
+
+  #tooltip {
+    position: absolute; pointer-events: none; z-index: 30; display: none;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 9px; box-shadow: var(--shadow); padding: 8px 11px; font-size: 12.5px;
+    max-width: 240px;
+  }
+  #tooltip .t-name { font-weight: 700; font-size: 13.5px; }
+  #tooltip .t-zone { color: var(--ink-3); font-size: 11px; margin-bottom: 4px; }
+  #tooltip .t-val { font-weight: 650; }
+  #tooltip .t-sub { color: var(--ink-2); font-size: 11.5px; }
+
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-2); }
+  .legend .bin { display: flex; align-items: center; gap: 5px; }
+  .legend .sw { width: 16px; height: 12px; border-radius: 3px; border: 1px solid rgba(128,128,128,.25); }
+  .legend .cap { white-space: nowrap; }
+
+  .sidebar { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .card h2 { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2); }
+
+  .seg { display: flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; margin-bottom: 10px; }
+  .seg button {
+    flex: 1; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px;
+    font-weight: 600; padding: 6px 4px; border-radius: 7px; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+
+  select, input[type="search"] {
+    width: 100%; font: inherit; font-size: 13.5px; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px;
+  }
+  .hint { font-size: 11.5px; color: var(--ink-3); margin-top: 8px; }
+
+  .rank-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+  .rank-item {
+    display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 8px; align-items: center;
+    padding: 4px 6px; border-radius: 7px; cursor: pointer; border: 0; background: transparent;
+    color: inherit; font: inherit; text-align: left; width: 100%;
+  }
+  .rank-item:hover { background: var(--panel-2); }
+  .rank-item.active { background: var(--panel-2); }
+  .rank-item .rk { color: var(--ink-3); font-size: 11px; }
+  .rank-item .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .rank-item .vl { font-size: 12.5px; font-weight: 650; }
+  .rank-bar { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; margin-top: -2px; }
+  .rank-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+  #detail .d-head { margin-bottom: 6px; }
+  #detail .d-name { font-size: 19px; font-weight: 750; letter-spacing: -0.01em; }
+  #detail .d-meta { font-size: 12px; color: var(--ink-2); }
+  #detail .d-total { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 12px; }
+  #detail .d-total .v { font-size: 26px; font-weight: 750; }
+  #detail .d-total .u { font-size: 12px; color: var(--ink-2); }
+  .cat-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .cat-table td { padding: 4px 0; border-top: 1px solid var(--line); vertical-align: baseline; }
+  .cat-table td.c-val { text-align: right; font-weight: 650; white-space: nowrap; padding-left: 10px; }
+  .cat-table td.c-dlt { text-align: right; font-size: 11.5px; white-space: nowrap; padding-left: 8px; width: 52px; }
+  .cat-table .c-lbl { color: var(--ink-2); }
+  .rates { margin-top: 12px; }
+  .rates h3 { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 6px; }
+  .empty-detail { color: var(--ink-3); font-size: 13px; padding: 6px 0 2px; }
+
+  footer.notes { margin-top: 18px; font-size: 12px; color: var(--ink-2); max-width: 100ch; }
+  footer.notes p { margin: 6px 0; }
+  footer.notes a { color: var(--accent-ink); }
+
+  #loading { padding: 80px 20px; text-align: center; color: var(--ink-2); font-size: 14px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { order: 2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .commune { transition: none; }
+  }
+</style>
+
+<div class="app">
+  <header class="masthead">
+    <div class="brand">
+      <p class="eyebrow">Police Fédérale · Statistiques policières de criminalité</p>
+      <h1>Criminalité en Belgique, 2025</h1>
+      <p class="subtitle">Faits enregistrés par les services de police, par commune de perpétration. Année complète 2025 (clôture&nbsp;: 24/04/2026), comparée à 2024.</p>
+    </div>
+    <div class="stat-row" id="natTiles"></div>
+  </header>
+
+  <div id="loading">Décompression des données…</div>
+
+  <div class="layout" id="layout" hidden>
+    <section class="map-card" aria-label="Carte choroplèthe des communes belges">
+      <div class="map-toolbar">
+        <span class="metric-name" id="metricName"></span>
+        <div class="zoombtns">
+          <button id="zin" type="button" aria-label="Zoomer" title="Zoomer">+</button>
+          <button id="zout" type="button" aria-label="Dézoomer" title="Dézoomer">−</button>
+          <button id="zreset" type="button" aria-label="Réinitialiser le zoom" title="Réinitialiser">⌂</button>
+        </div>
+      </div>
+      <div id="mapwrap">
+        <svg id="map" role="img" aria-label="Carte des communes de Belgique colorée selon la mesure sélectionnée"></svg>
+        <div id="tooltip"></div>
+      </div>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h2>Mesure</h2>
+        <div class="seg" role="group" aria-label="Mode d'affichage">
+          <button type="button" id="mode-count" aria-pressed="true">Nombre 2025</button>
+          <button type="button" id="mode-delta" aria-pressed="false">Évolution vs 2024</button>
+          <button type="button" id="mode-rate" aria-pressed="false">Taux relatifs</button>
+        </div>
+        <select id="metricSel" aria-label="Catégorie d'infraction"></select>
+        <p class="hint" id="modeHint"></p>
+      </div>
+
+      <div class="card">
+        <h2>Rechercher une commune</h2>
+        <input type="search" id="searchBox" list="communeList" placeholder="Ex. Namur, Gent, Ixelles…" aria-label="Rechercher une commune" />
+        <datalist id="communeList"></datalist>
+      </div>
+
+      <div class="card" id="detail">
+        <h2>Commune</h2>
+        <div id="detailBody"><p class="empty-detail">Cliquez sur une commune de la carte (ou cherchez-la) pour voir le détail des 16 catégories d'infractions.</p></div>
+      </div>
+
+      <div class="card">
+        <h2 id="rankTitle">Communes les plus concernées</h2>
+        <ol class="rank-list" id="rankList"></ol>
+        <p class="hint">Les nombres absolus ne tiennent pas compte de la population — utilisez les taux relatifs pour comparer des communes.</p>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="notes">
+    <p><strong>Source</strong>&nbsp;: Police Fédérale belge — <a href="https://www.police.be/statistiques/fr/criminalite/statistiques-criminalite" rel="noopener">Statistiques policières de criminalité</a>, données du 4ᵉ trimestre 2025 (année de perpétration 2025, date de clôture 24/04/2026). Faits accomplis et tentatives confondus.</p>
+    <p><strong>Taux relatifs</strong>&nbsp;: cambriolage pour 10&nbsp;000 logements, vol de voiture pour 10&nbsp;000 voitures, vol dans/sur véhicule pour 10&nbsp;000 véhicules, violence intrafamiliale pour 10&nbsp;000 ménages (dénominateurs SPF Économie).</p>
+    <p id="specialNote"></p>
+  </footer>
+</div>
+
+<script>
